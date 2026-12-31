@@ -1626,7 +1626,17 @@ function prepareFlightArt(){
    if((mode!=="menu"&&mode!=="dead")||!overlay.classList.contains("home-open"))return;
    const d=getDragon(),m=getMap();
    if((m.id==="sky"||m.id==="dusk")&&H>85&&W>0)cacheMountains(m);
-   if(selectedColor==="prism"||location.protocol==="file:")return;
+   if(location.protocol==="file:")return;
+   // Prism chooses a new pattern on take-off. Prepare the geometry in the
+   // menu so the only part that still depends on the roll is its pigment.
+   if(selectedColor==="prism"){
+    const sid=spriteId(d),img=dragonImgs[sid];
+    if(img&&img.complete&&img.naturalWidth){
+     const src=sourceArt(d,512);
+     if(!src.mesh)src.mesh=fitModel(src,sid,512)
+    }
+    return
+   }
    const src=getPaint(d,paletteFor());
    if(src)articulate(src,rigs[spriteId(d)])
   }
@@ -1653,11 +1663,565 @@ const rigs={
  skeleton:[[85,162,223],[49,53,"M0 14H47L47 42 52 51 49 55 35 54 20 57 0 47Z"],[37,67,"M0 54L22 59 35 59 39 66 31 74H0Z"],[[77,40.1,6.7,6.9],[90.8,37.9,1.8,4.4]],[[88,46,2,2.4]],"55ffef"],
  titan:[[121,191,232],[39,45,"M0 17H38L39 39 42 44 36 49 21 54 0 50Z"],[26,62,"M0 53L24 57 30 59 27 68 19 74H0Z"],[[60,39,5.9,5.7],[77,37,3.2,5.5]],[[69.5,47,5.8,1.8]],"f1fbff"]
 };
-const gear={
- knight:["M36 8H100V58L80 57 80 46 71 38 56 35 51 37 47 51 39 49Z","M38 52L43 47 55 51 57 59 69 61 75 55 82 59 76 68 67 71 60 84 47 82 44 73 47 65 40 61Z"],
- viking:["M55 10H90L84 34 76 30 66 34 60 28Z","M40 48L52 46 64 51 67 59 61 68 47 69 39 65Z","M72 54L80 55 83 51 79 60 72 61Z"],
- pirate:["M41 19H87L81 38 76 33 67 34 58 36 45 44Z","M51 51L72 30 74 31 54 53Z"]
+// Coordinates are percentages of each original transparent sprite. A run of
+// x,y,r triples follows a joint from base to tip (for the spine: tail to jaw).
+// Wing landmarks start at the wrist and continue around the visible membrane.
+const anatomy={
+ baby:{
+  spine:[13.5,52,1,21,56.6,3.8,29,60.1,4,36,60.3,5.6,44,61.4,8.5,51,61.6,9,57,59.7,7.8,61.5,55,6.1,63,50,5],
+  wing:[42,42,23,37,29.4,47,37,51.8,46,53,3.2],
+  chest:"M18 57Q25 64 35 64.7C45 64 54 69 60.2 55.8L61 51L68.1 55Q67 64 62 68Q55 73 41 71L25 67Z",
+  limbs:[
+   [[47,69,4.6,46,73,4,44,76,3],"M43 69Q48 70 52 70L48 79H39Z"],
+   [[65,61,3.2,69,64,3.4,75,68,4],"M68 58L87 61V72H69L64 65Q66 62 68 58"],
+   [[37,62,4.7,36,67,4.5,31,73,3.4],"M41.2 68.3Q39.6 70.8 36 70.2L34.1 76L27 75L30 66L33.2 64.2Q36.1 57.7 39.9 57.3Q42.8 57.7 41.2 68.3"],
+   [[52,57,4.4,50,62,3.8,56.4,68,4],"M54 60.6Q55.8 54.7 52 54.5C45.5 55.1 44.1 65.6 51.4 69L54 70.1Q59.8 70 58.2 65.5Q57 62.4 54 60.6Z"]],
+  head:[64.1,42.4,16.3,14.4,-.08,"M45 19H85V57L68 57Q52 56 50 49L47 41Z"],
+  crest:"M48 21L57 25L57 18L72 18L70 30L67.5 29Q68 34 58.5 29.5L57 29.6L51.5 34Z M19 46L40 50L41 52Q34 61 20 53Z",
+  safe:"M63.7 51Q68 53 73.3 52Q70 57 63.7 51Z"
+ },
+ fire:{
+  spine:[20,65,1,29,67.1,2.1,37,66.1,3.1,45,63,5.4,52,62.3,8.5,59,62,9.3,65,60.4,9.5,70,56.3,8.6,72,48.5,6.1,73,43,5],
+  wing:[47,35.6,16.5,27,25.2,43.2,38.8,52.4,58.4,53.4,3.4],
+  chest:"M22 66Q32 69 42 65C52 65 59 68 64 63Q69 59 70 52L71 48L78 50L74 67L62 74L39 71L25 70Z",
+  limbs:[
+   [[54,69,4,51,73,3.4,49,78,2.7],"M51 70Q53 72 58.2 71.9L53 79L45 80Z"],
+   [[74.5,60,3.1,75,64,3.2,83,68,3.4],"M75 57L87 62L86 74L73 68L72 65Q74 62 75 57"],
+   [[48,59.5,5,45.4,66.6,4.6,40.5,76,3.4],"M51 59Q52 68 46 73L44 79L36 80L40 69L42 65Q46 56 51 59"],
+   [[63,56,4.6,58,65,3.6,64,73,4.1],"M66 56Q67 60 62 65L66.7 69Q68 74 62 75Q56 69 54 66C54 61 60 52 66 56"]],
+  head:[76.4,40.2,16.1,14.7,.16,"M57 18H96V58L79 56L66 50L63 48L60 45L61 43L55 43Z"],
+  crest:"M58 25L66 24Q65 19 77 19L91 22L89 30Q81 26 70 27L62 34L61 42L64 48L64 51L53 50L54 41L57 34Z M24 59L47 50L52 55Q44 58 35 63L24 66Z",
+  safe:"M1 34L20 39L23.6 59L22.5 66L25 68L22 74L1 74Z M49 18L69.5 26.6L63.6 33.2Z M75.3 47.5Q81 50 88.1 50.4Q86 59.4 75.3 47.5"
+ },
+ ice:{
+  spine:[7.5,48.5,1.8,15.2,54.1,2.9,22.7,59.1,3.2,31,60.2,4.1,40,59.1,6.2,49,58.2,9.2,57,58,9.1,64,55.6,7.3,68.2,50,6.1,70,44,6],
+  wing:[45,32.4,9.5,27.5,18.7,43.1,33.2,50,47,51,4],
+  chest:"M10 55Q18 61 31 62C44 58 55 67 63 55L67 49L73 53L64 70L42 71L24 65Z",
+  limbs:[
+   [[45,65,4,45,68,3.8,41,72,3],"M40 68L46 65L51 69L44 75L37 74Z"],
+   [[65.7,58,3.6,70,62,3.3,69,69,3.3],"M70 58L76 63L73 74H64L64 62Z"],
+   [[41,58,5.2,39,63,4.8,32.5,70.2,3.7],"M44 56Q46 63 40 67L38 71L28 73L30 65L35 62Q37 56 44 56"],
+   [[56.5,56,4.8,51.8,61,3.9,53,67,3.6,51,72,3],"M59 55Q61 59 55 61L57 65Q56 74 49 74Q46 73 50 67C45 62 51 52 59 55"]],
+  head:[72,44,14.1,11.8,.26,"M48 17H89V58L71 55L65 54L57 50L55 44L51 39Z"],
+  crest:"M50 17L85 21L86 43Q72 37 68 43L62 49L60 51L52 47L45 45L50 37Z M0 45L11 44L22 54L30 56L42 51L43 54Q31 62 14 57Z",
+  safe:"M81.8 50.4L83 50.4L83 51.3Z"
+ },
+ forest:{
+  spine:[7,55,2.1,15,58.4,3.3,22,63.4,2.2,30,65.6,3,37,63.8,4.8,46,61.9,7.7,54,60.7,9,61,58.2,9.2,66,54.2,6.8,68,48,5.4],
+  wing:[43.5,39.6,9.6,26.5,12.5,40.2,23,51.6,50,54,5.2],
+  chest:"M18 61Q26 69 39 65C47 60 54 68 61 60Q65 56 65 51L73 52L71 63L62 71L42 73L23 69Z",
+  limbs:[
+   [[49,67,4,47,71,3.6,45,75,3.3],"M44 68Q48 70 53 70L47 78H41Z"],
+   [[68,60,3.5,70,64,3.7,70,70,3.3],"M69 59L79 60L74 74L67 71L65 65Z"],
+   [[41,58,4.3,40,65.7,4.3,36,73,3.5],"M44 57Q46 69 40 70L40 75L33 77L34 66L36 63Q40 56 44 57"],
+   [[54,56,4.9,53.6,62,4.4,57,69.5,4.5],"M59 55Q61 58 58 61Q62 67 58 72Q55 73 52 68C46 59 51 54 59 55"]],
+  head:[70.8,42,13.2,12.9,.18,"M47 22H90V55L68 55L59 51L54 49L47 47Z"],
+  crest:"M44 19L87 23L83 38L80 40Q73 35 66 37L61 43L64 48L62 53L55 52L47 49Z M0 51L17 50L23 60L21 64L13 69L4 63Z M19 57Q28 64 36 57L43 53L40 49L20 50Z",
+  safe:"M78.8 48.8Q80.1 48 80 50Z"
+ },
+ shadow:{
+  spine:[7,65,1,16,60.9,3.8,24,57.6,2.4,32,59.6,3.4,41,60.9,5,50,59.3,7,57,58.4,8.4,63,56.9,9,67,53,6.4,69,48,5],
+  wing:[47,35.6,9,31,19.5,46.6,34,51.8,50,52.4,6.5],
+  chest:"M19 61Q29 55 42 63C50 66 64 64 66 54L68 51L74 52L67 68H43L24 64Z",
+  limbs:[
+   [[50,66,4,50,69,3.9,46,74,3.4],"M46 66L55 69L48 76H43Z"],
+   [[68,60,3.5,70,65,3,76,71.5,3.3],"M71 57L80 66L79 74L72 72L65 64Z"],
+   [[45,59,5.1,41,64.7,5.2,36,73.5,3.8],"M46 57Q48 69 40 70L38 75H32L37 64Q41 58 46 57"],
+   [[58,56,4.7,54,62,4,60,71.6,4.6],"M61 55Q64 60 57 63L64 71L62 76Q53 69 50 65Q49 59 56 54Z"]],
+  head:[70.7,42.7,15.2,12.7,.3,"M48 21H90V57L72 56L64 53L54 46Z"],
+  crest:"M47 24H83L86 46L78 40L68 37L62 40L61 49L55 46Z M5 61Q7 49 17 58L24 57L20 65L14 68Z M21 51H46L42 55Q31 57 21 55Z",
+  safe:"M74 53Q79 55 85 54Q78 56 74 53Z"
+ },
+ gold:{
+  spine:[6,50.7,1,13,53.8,2.3,19,60.2,2.4,25,63.4,3.2,33,63,4.2,43,60.7,6.5,51.6,60.4,8.3,58,59,8.5,63,54.7,7.3,66,49,5],
+  wing:[41,36.3,6.8,27.7,16.3,41.6,29.4,51.9,50,53,5],
+  second:[78.8,37,93.9,34.4,86,40.5,86,45.4,79,47,1.9,"M77 36Q84 29 97 33L96 47L81 48L80 41Z"],
+  chest:"M16 58Q23 68 39 61Q49 61 53 62Q58 63 61 53L63 47L70 51L68 61L51 74L26 69Z",
+  limbs:[
+   [[48,67,3.8,47,71,3.5,45,74,3],"M44 67L53 70L48 76L42 75Z"],
+   [[66,60,3.9,68,64,3.4,71,69,3.5],"M68 58L75 61L75 72Q64 68 64 65Z"],
+   [[41,58,4.7,39,65.8,4.8,35,73.6,3.4],"M44 57Q46 69 39 70L37 76H31L34 65Q37 58 44 57"],
+   [[55,56,4.6,52,62.2,3.6,56,69.3,4],"M59 57Q59 60 55 62L61 68L58 73Q48 69 48 62Q48 54 56 54Z"]],
+  head:[69,42,12.7,12.1,.12,"M48 21L76 23L80 37L82 48L76 56L66 55L56 52L48 47Z"],
+  crest:"M48 14H79L78 35L74 34L75 38Q69 33 65 34Q57 36 57 48L54 52L46 44Z M5 49L17 48L18 58L9 56Z M27 55L45 51L42 55L26 61Z",
+  safe:"M69 51Q72 52.2 76.3 52.3Q75.3 55 69 51Z"
+ },
+ void:{
+  spine:[7.4,58.6,1,12,64.3,3.8,18,67.1,2.9,26,65.4,2.5,35,61,3.7,44,60.8,5.2,54,60.8,7.6,62,60.1,8.7,68,56.6,7.2,71,50.7,5.8],
+  wing:[47,39,5.8,26,9.3,40.4,20.2,51,52,54,4.3],
+  chest:"M10 62Q16 72 33 62C44 59 57 71 64 61Q69 56 68 51L77 50L73 68L60 71L30 65L20 72Z",
+  limbs:[
+   [[50,66.4,3.8,48,70.6,3.2,44,75,3.3],"M45 67L53 69L47 77L40 76Z"],
+   [[70,62,3.5,72,68,3.4,69,75,3.3],"M72 60L77 62L76 78L66 76L68 66Z"],
+   [[43,60,5.1,41,66,4.7,34,76,3.8],"M45 57Q48 65 40 70L38 77L30 79L36 66Q36 61 45 57"],
+   [[59,59,4.8,54.5,65,4.1,58,71,3.5,56,76,3.4],"M62.5 60Q64 64 58 65Q64 77 53 78Q55 72 50 68C47 60 56 53 62.5 60"]],
+  head:[73.3,42.7,13,10,.27,"M49 18H89L91 56L70 52L61 50L54 44Z"],
+  crest:"M45 16H86L87 43Q77 34 71 36Q62 39 70 52L60 48L56 39L52 33Z M10 56L21 66L12 65L6 62Z M23 53L46 50L42 56L24 62Z",
+  safe:"M76 49.2L86 50.8L84 51.3L76 50Z"
+ },
+ knight:{
+  spine:[4.5,52.4,1,12,55.5,3.6,21,59.1,5,30,62,5.6,39,65,8.2,46,69,11.4,52,69.6,11.7,58,65.9,10,61,59,8.1,61,51,7],
+  wing:[33.6,34.2,4.6,28,13.3,41.5,25.6,50,39,52,4.6],
+  second:[85,46,97,50,91,55,85,58,75,60,1,"M85 42L99 45V62H75L82 52Z"],
+  chest:"M8 56L33 66C44 66 51 84 57 68L60 58L67 59L67 83L39 84L15 69Z",
+  limbs:[
+   [[42,76,4.4,40,81,4,36,84,3.8],"M35 76L44 82L42 86H30Z"],
+   [[71,66,5.2,76,72,5.4,85,74,5],"M70 61L89 65L89 80L64 77L68 69Z"],
+   [[37,62,5.6,28,70.4,5.6,21.4,79.8,4.7],"M37 58Q33 64 34 73L26 81L16 84L17 76L25 66L34 59Z"],
+   [[44,58,5.4,38,61,5.8,37,68,6.1],"M49 59Q45 64 44 69Q36 76 31 69Q30 60 39 55Z"]],
+  head:[62.8,48,18,13.6,.27,"M37 18H95L84 61L70 62Q54 65 45 55L36 48Z"],
+  crest:"M9 49H35L32 57L8 53Z",
+  safe:"M36 8H100V41L88 43L84 51L78.6 62L75.6 60Q80 55 80.4 48C73.5 40.7 57 34.8 50 35.6Q47 37 46.5 49L37.5 49Z M39.5 50Q44 48 48 54Q51 57 49 59L50.5 62Q59 60 65 64L69 67L67 82L51 85L44 80L45 71L47 66L49 64L48 60Q42 60 37 53Z M68 62Q73 62 77 61L80 66L70 69Z M53.6 48Q61.3 55.2 70.7 54.7C65 62.8 57 61.2 53.6 48Z"
+ },
+ nimbus:{
+  spine:[8,58,1,16,57,3.8,24,61.8,2.4,32,64.7,3.2,39,64.2,4.4,46,61.7,6.9,54,60.9,8.5,62,60.1,8.3,69,55.8,6.8,73,49.5,6.1],
+  wing:[49.7,35.6,22.2,33.6,31.8,46,42.7,52.6,56,54,4.2],
+  chest:"M18 60L34 65Q48 62 60 65Q67 65 69 57L71 49L79 52L71 69L48 71L30 68Z",
+  limbs:[
+   [[50,67,3.6,49,70.5,3.1,46,74,3.4],"M46 69L56 70L47 77L42 75Z"],
+   [[73,60,3.4,76,62,3.1,79,64,3],"M74 58L83 60V69H70L72 63Z"],
+   [[46,59,5.3,43,65,4.7,36,72.4,3.4],"M49 59Q52 70 42 70L37 74L32 72L37 65Q41 58 49 59"],
+   [[60,55,4.4,59,60.7,4.1,65,64,3.5],"M64 55Q64 57 67 61Q69 66 64 66L56 64Q54 58 58 55Z"]],
+  head:[75.7,42.8,15.9,11.8,.22,"M55 20H96V58L72 54L61 49L54 43Z"],
+  crest:"M53 32L71 36Q68 51 56 41Z M81 24H95V33L83 33Z",
+  safe:"M84 50.9Q86 52.4 89.5 52.2Q88.7 56 84 50.9Z M4 55Q13 42 21 55L20 59L26 60L24 68H6Z"
+ },
+ coral:{
+  spine:[8,54,2,16,59,3.6,21,62,1.9,27,64.3,2.3,36,65.6,3.5,44,64.5,5.6,53,62.9,7.8,61,61.4,9.3,68,59.2,8.9,73,54.1,6.8,76.8,48,5.2],
+  wing:[53,41.6,19.1,34,29.8,45.2,41,54.4,58,54,4.7],
+  second:[70,42,61.4,33,60,39,64,45,68,49,1,"M59 30L68 35L72 42L69 51L63 49Z"],
+  fin:[18.5,60,6.5,53,9,58,12,63,20,62,1.4,"M4 51L16 52L19 59L20 62L11 66L5 59Z"],
+  chest:"M21 62Q31 67 43 66C55 64 62 67 69 61L73 50L80 49L75 66L58 75L30 71Z",
+  limbs:[
+   [[54,68,3.5,51,72,3.1,46,76,3.1],"M48 69L58 73L48 79L42 77Z"],
+   [[75,63,3.4,78,65,3,80,69,3.2],"M77 61L85 64L83 72L72 68Z"],
+   [[47,61,5,45,66,4.6,37,74,3],"M51 60Q52 70 42 69L37 77H32L37 67Q41 59 51 60"],
+   [[65,56,4.8,62,60,4,68,66,4],"M70 56L68 60Q73 67 67 68L60 65Q55 60 63 55Z"]],
+  head:[79.6,43.2,13.3,11.1,.26,"M58 14H95V57L82 55L71 49L69 45L70 37Z"],
+  crest:"M57 16H88L91 35Q82 30 75 36L67 30Z M18 54L52 49L55 55Q33 67 18 61Z",
+  safe:"M81.7 49.2L89.4 52Q87.5 58 81.7 49.2"
+ },
+ thorn:{
+  spine:[9.6,61.8,1.4,15,64.5,3,22,67.5,2.6,29,67.2,3.2,37,63.4,5.8,46,60.8,8.4,54,60.4,10.2,62,57.4,10,68,52,7,72,45.5,6],
+  wing:[44,33.6,6,33,20,44.1,32,50.4,50,53,6.7],
+  chest:"M16 65Q28 70 42 65C52 62 60 62 66 51L70 45L78 51L65 67L51 75L35 71L20 70Z",
+  limbs:[
+   [[52,69,4.2,50,72,3.2,44,77,3.4],"M45 68L57 73L48 81L40 78Z"],
+   [[72,58,3.4,73,64,3.6,74,70,3.1],"M74 54L80 59L76 74L69 68L68 63Z"],
+   [[42,59,5.3,39,67,5.1,33,75,3.9],"M44 57Q48 67 39 72L35 79L28 75Q33 68 33 63L41 58Z"],
+   [[58,54,5.3,56,58,4.9,49,62,4.6],"M61 53Q63 59 54 61L54 66Q45 67 45 60Q46 56 58 53Z"]],
+  head:[77.8,40.5,15,11.9,.26,"M54 19H96V54L76 52L65 48L57 44Z"],
+  crest:"M51 20L87 20L92 35L82 32Q70 27 68 47L59 48L55 41Z M5 56L19 59L20 67L13 69Z M21 63L42 51L47 51Q32 61 24 65Z",
+  safe:"M57 20L70 23L67 32L58 27Z M74 18L82 26L80 30L77 27Z M78 45Q84 47 90 46Q88 56 78 45Z"
+ },
+ mochi:{
+  spine:[9,55.3,1,14,59.1,3.4,21,61,5.3,29,59.7,7.8,37,60.1,12.5,47,63.2,15.2,56,63.5,14.4,64,59.9,12.2,66.8,52.4,9.8,67.5,43,9],
+  wing:[39.6,30.5,6.5,31.4,18.3,44.6,31.5,50,46,49,6.8],
+  chest:"M11 59Q28 72 45 74Q54 76 60 64Q63 56 69 54L77 54L70 74L48 83L26 78Z",
+  limbs:[
+   [[35.4,74,4.4,34,77,4.2,31,80,3.2],"M29 75L40 77L33 84H28Z"],
+   [[72.6,62,4,80,63,4.3,86.2,65.4,3.9],"M74 57L89 57L88 71L69 68Z"],
+   [[35,57,5,33,64,7.7,30,71,6.4,21,76,4.4],"M38.8 59.4Q40.5 74 31.7 76.1Q28 76.7 24.7 75.4L21 80L16 79Q18 69 24.6 65.4Q26 57.5 31.6 55.1Q36.8 52.4 38.8 59.4Z"],
+   [[52,55,6.1,50.7,61,6.3,59.7,65,4.7],"M56.4 59Q64.8 61.3 62.3 67.2Q60.7 70.4 55.3 68Q45 68 44.3 62.2C43.8 56.9 47.8 50 53.4 51Q58 52 56.4 59"]],
+  head:[71.2,37.9,21,18.6,.03,"M46 13H96V60L74 57Q61 56 57 48L46 46Z"],
+  crest:"M47 24L58 21L66 8L81 12L80 25Q73 21 69 23Q58 24 55 37L48 42Z M11 51L52 41L49 47Q33 49 23 55L11 56Z",
+  safe:"M46 15L65 22L57.1 29.5L47 23Z M66 14L75 18L73 24L68 23Z M73.5 44.7Q80.6 49.5 90.3 47Q81.7 64 73.5 44.7Z"
+ },
+ viking:{
+  spine:[8.5,60.5,1.4,16,61.6,3,23,63.4,2.4,31,63.8,3.8,40,61.3,6.6,48,62.2,9.7,56,62.4,11.1,64,59.5,11,69,54.1,8.4,72.5,47,5.5],
+  wing:[47,30.7,6.1,32.6,21.5,43,35.9,51,54,51.1,8],
+  second:[66,38,55.8,32,55.4,39,58,45,65,47,1,"M53 29L66 32L67 45L61 49L53 42Z"],
+  chest:"M17 63Q25 66 40 65L56 61Q65 62 68 56L70 48L77 50L73 68L54 76L36 68L20 66Z",
+  limbs:[
+   [[49,71,4.7,45,74,4,40,80,3.4],"M43 69L55 74L44 83L37 80Z"],
+   [[74.4,59.6,4.2,82,60.3,3.6,90,58.4,3.9],"M75 55L94 53L96 64L81 69L74 63Z"],
+   [[43,57,4.1,41.5,65,5.3,35,70,4,29.3,75.2,3.5],"M45 55Q52 72 37 72Q34 73 33 78L23 80L28 69L35 65Q39 55 45 55"]],
+  head:[75.5,41.6,14.4,10.6,.24,"M61 18H93V55L68 54L62 47Z"],
+  crest:"M7 56L17 56L21 62L18 68L14 66H5Z M20 56L49 48L46 52Q34 63 21 60Z",
+  safe:"M54 10H88L83 32Q76 26 63 35L59 29Z M67 45L71 43L84 44L85 59L77 61L72 53L67 47Z M48 59C49 48 64 46 66 54C67 66 54 74 49 64Z M64 48L60 43L63 41L67 45Z"
+ },
+ pirate:{
+  spine:[8,58.3,1,14,59.4,2.7,21,64.7,2.9,26.6,66.4,3.3,35,65.6,4.2,42,66,8,50,65.3,10.2,57,63.6,10.2,62,60.1,7,64,54.8,5.1],
+  wing:[33.4,41,6.2,39.6,16.3,52.1,28,59.5,46,59,5.6],
+  second:[81,46.6,93.8,48.9,83.5,55.8,74.9,58.6,70,58,4.4,"M79 42L95 41L95 58L70 62L80 50Z"],
+  chest:"M11 59L27 68Q47 67 52 65Q58 64 60 58L65 56L69 59L63 71L45 79L23 70Z",
+  limbs:[
+   [[41,72.8,4,38,76,3.8,34,80,3],"M34 70L47 77L35 84L29 81Z"],
+   [[66,63.4,3.1,71,64.6,3.5,76,63,3.3],"M67 58L80 58L78 69L67 69L65 65Z"],
+   [[35,62.5,4.8,33,68,4.6,26,74,3.2],"M38 61Q40 70 30 74L28 77L21 75L28 66L33 62Z"],
+   [[50,61,4.3,47,64.7,3.7,51.3,69,3.5],"M53 61Q54 64 52 65L55 69L51 72L44 67Q42 61 48 60Z"]],
+  head:[64.5,46.5,15.9,13.2,.12,"M42 14H83L78 55L70 62L62 60Q55 60 51 55L46 54L41 49Z"],
+  crest:"M6 57L13 54L17 57L12 62L8 64Z M17 54L38 58L33 61L19 63Z",
+  safe:"M34 11H85L82 39L78.8 39.4Q71 28 49 39L40 43Z M39 42Q45 37 50 39L52 50Q49 54 46 50L42 50L41 47Z M49 50Q65 42 70.7 33.6L69 33.6Q63 43 48 49Z M60.3 38.8C67.5 38.7 67.2 49.2 60.3 49.2C53.1 49.2 53.1 38.8 60.3 38.8Z M61 50.2Q68 54 74 52Q70 63 61 50.2 M74 58L84 55L88 65L74 68Z"
+ },
+ skeleton:{
+  spine:[9,65,1.7,16,69,2.1,23,71,2.1,31,70,2,38,65.9,2.6,45,62,5.7,54,59,7.8,62,56.9,8.5,66,51,4.8,68,44,4],
+  wing:[43.1,34,6.2,31.4,16.2,45.1,29.8,54,49.5,53.1,6.4],
+  chest:"M23 70Q33 74 44 63Q61 63 66 55L67 64L48 71L24 74Z",
+  limbs:[
+   [[50,67,2.7,48,73,3,43,77,2.9],"M43 68L53 69L49 80L39 81Z"],
+   [[68,56,2,68.6,63.5,2,74,62.4,1.5,73,67.5,2.1],"M68 55H77V72L67 70Z"],
+   [[42,63,2.8,43,71.5,2.2,38,72.1,2.2,33.5,78,2.4],"M40 61L33 69L30 81H39L42 74L46 74L44 63Z"],
+   [[60.2,55.5,2.4,58.6,62.4,1.9,65,62.7,1.4,63.4,68.7,1.5],"M62.6 54L60.6 61L68 60L67 71L60 70L60 65L56 63L58 53Z"]],
+  head:[77.3,41,15.6,13.4,.28,"M50 18H96V58L68 52L57 43Z"],
+  crest:"M49 18L58 16L52 11L83 17L85 29Q69 22 64 39L60 45L51 44Z M8 61L17 65L15 71L8 70Z",
+  safe:"M81 48L90 53L90 56L73 52L74 48Z"
+ },
+ titan:{
+  spine:[9,61,1.4,15,63.1,3.1,22.9,65,5,30,62.6,6.3,38,61.9,10.6,46,62.5,13.7,54.1,60.8,15.4,61.9,56.9,14.6,65.3,50.9,12.6,66,46,9.1],
+  wing:[32,30.5,6.1,40.5,17.6,48.4,28.4,51,40.4,45,3.5],
+  second:[79.2,31.6,93.4,37.2,86,44.4,80,44.6,73,46.3,3.2,"M80 27L96 29V51L74 49Z"],
+  chest:"M14 65L35 69Q51 76 48 63Q48 56 50 51L77 48L72 73L48 81L29 73Z",
+  limbs:[
+   [[59,68,6.6,56,76,6.4,50,81,4],"M61 68L68 66V87L42 86L46 77Q55 76 61 68"],
+   [[77,55,5.6,83,56.5,6.5,90,56.1,6],"M77 46L95 48V67L71 61Q74 55 77 46"],
+   [[39,66,6.9,36,71,7.2,28,79,4.9],"M46 64Q47 73 37 77L33 87H21L24 69L30 64Z"],
+   [[43,51,6.3,36,57.5,7.7,34,63,6.2,38.5,68,6.1],"M49 51Q50 56 44 60L45 69Q39 76 34 71L29 64Q24 57 33 51Q39 41 49 51"]],
+  head:[62.5,39.3,18.3,13.8,.035,"M35 10H78L82 39L82 47Q79 55 63 55Q47 53 44 45L36 39Z"],
+  crest:"M35 10L78 9L82 30L80 30Q76 23 70 23L68 24L60 22Q51 23.2 46.3 32L45 42L34 42Z M9 56L31 54L25 59L11 62Z",
+  safe:"M62.5 46.6Q69 49.3 75.5 47.4Q70 50.9 62.5 46.6Z"
+ }
 };
+// The material has three charts: wing [0,48]x[0,48], skull [50,100]x[0,48]
+// and a continuous band [0,100]x[50,78] for the body. Map each pose once,
+// in the original sprite's rest position, before splitting its moving joints.
+const fit01=v=>v<0?0:v>1?1:v;
+const fitEase=v=>{v=fit01(v);return v*v*(3-2*v)};
+const fitCurve=v=>Math.asin(Math.max(-.998,Math.min(.998,v)))*.63661977;
+function buildLine(a){
+ // Sample a Catmull-Rom curve. Weight the arc length by local girth to
+ // scale the markings down gradually as a tail or a wrist narrows.
+ const list=[];
+ for(let j=0;j<a.length-3;j+=3){
+  for(let k=0;k<6;k++){
+   let t=k/6;
+   function sample(c){
+    let A=a[Math.max(0,j-3)+c],B=a[j+c],C=a[j+3+c],D=a[Math.min(a.length-3,j+6)+c];
+    return B+.5*t*(C-A+t*(2*A-5*B+4*C-D+t*(3*(B-C)-A+D)))
+   }
+   list.push({x:sample(0),y:sample(1),r:sample(2)})
+  }
+ }
+ list.push({x:a.at(-3),y:a.at(-2),r:a.at(-1)});
+ let s=0;
+ for(let j=0;j<list.length;j++){
+  const p=list[j],l=list[j-1]||p,r=list[j+1]||p;
+  const dx=r.x-l.x,dy=r.y-l.y,mag=Math.hypot(dx,dy)||1;
+  p.tx=dx/mag;p.ty=dy/mag;
+  s+=Math.hypot(p.x-l.x,p.y-l.y)/Math.pow(2.8+.5*(p.r+l.r),.34);p.s=s
+ }
+ for(let p of list){p.s/=s;p.rate=1/(s*Math.pow(2.8+p.r,.34))}
+ return list
+}
+function projectLine(p,x,y,out){
+ let lo=0,hi=p.length-1;
+ while(hi-lo>1){
+  const k=lo+hi>>1,q=p[k];
+  if((x-q.x)*q.tx+(y-q.y)*q.ty<0)hi=k;else lo=k
+ }
+ const a=p[lo],b=p[hi],va=(x-a.x)*a.tx+(y-a.y)*a.ty,vb=(x-b.x)*b.tx+(y-b.y)*b.ty;
+ const f=fit01(va/Math.max(.00001,va-vb)),h=1-f;
+ let ny=a.tx*h+b.tx*f,nx=-a.ty*h-b.ty*f;
+ out.r=h*a.r+f*b.r;
+ out.u=a.s*h+b.s*f;
+ out.v=((x-a.x*h-b.x*f)*nx+(y-a.y*h-b.y*f)*ny)/Math.max(1,out.r)
+}
+function bendLimb(list,x,y,out){
+ let weight=0,u=0,v=0;
+ for(let j=0;j<list.length;j++){
+  const p=list[j],dx=x-p.x,dy=y-p.y;
+  const along=dx*p.tx+dy*p.ty,away=dy*p.tx-dx*p.ty;
+  const dist=2+.19*p.r*p.r+dx*dx+dy*dy;
+  const w=1/(dist*dist*dist);
+  weight+=w;u+=(p.s+along*p.rate)*w;v+=(away/p.r)*w
+ }
+ out.u=fit01(u/weight);out.v=v/weight
+}
+function wingFan(w){
+ if(!w)return null;
+ // Each membrane is a separate curved fan between two finger bones.
+ let fan=[];
+ const target=[4,8,11,30,26,43,46,45];
+ for(let i=0;i<6;i+=2){
+  const a=w[i+2]-w[0],b=w[i+3]-w[1],c=w[i+4]-w[0],d=w[i+5]-w[1],inv=1/(a*d-b*c||1);
+  fan.push({a:d*inv,b:-c*inv,c:-b*inv,d:a*inv,u:target[i]-42,v:target[i+1]-14,s:target[i+2]-42,t:target[i+3]-14})
+ }
+ return {x:w[0],y:w[1],fan}
+}
+function projectWing(w,x,y,out){
+ let k=0,h=0,score=-Infinity,p;
+ const dx=x-w.x,dy=y-w.y;
+ for(let j=0;j<w.fan.length;j++){
+  const q=w.fan[j],a=dx*q.a+dy*q.b,b=dx*q.c+dy*q.d;
+  const err=Math.min(a,0)+Math.min(b,0)-Math.max(0,a+b-1.42)*.15;
+  if(err>score){p=q;k=a;h=b;score=err;if(score>=0)break}
+ }
+ const span=fit01(h/Math.max(.0001,k+h)),fold=4*span*(1-span)*fit01(k+h);
+ const bend=fold*(1.72-.43*fold);
+ out.u=42+k*p.u+h*p.s+bend;out.v=14+k*p.v+h*p.t+1.42*fold;
+ out.normal=.77+fold*.23
+}
+// Distinct colours for the anatomical masks. Quantize only the narrow
+// antialiased edge between two region colours.
+const fitKeys=[0x213844,0x33b7fd,0xd398ff,0xffdca9,0x7d6bc9,0xe04493,0x08c780,0xf49343,0xc0ec92,0x49e3da,0xeed03a,0x138bb7,0xf8f8ff];
+function bodyLabels(g,sid,n){
+ const a=anatomy[sid],rig=rigs[sid];
+ const ink=fitKeys.map(q=>"#"+q.toString(16).padStart(6,"0"));
+ function fill(which,path){
+  g.fillStyle=ink[which];g.fill(new Path2D(path))
+ }
+ function wing(w,kind,path,weight){
+  if(!w)return;
+  g.save();
+  g.clip(new Path2D(path));
+  g.fillStyle=ink[kind];g.fillRect(0,0,100,100);
+  g.lineCap="round";g.strokeStyle=ink[2];
+  let [x,y,t,u,m,v,b,c,r,s,bow]=w;
+  function bar(ex,ey,cx,cy,thick){
+   g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(cx,cy,ex,ey);g.lineWidth=weight*thick;g.stroke()
+  }
+  bar(t,u,(x+t)/2,(y+u)/2-bow*(kind===1?1.32:1),2.75);
+  bar(m,v,(x+m)/2,(y+v)/2-bow*.8,1.35);
+  bar(b,c,(x+b)/2-1.25,(y+c)/2-1.2,1.46);
+  bar(r,s,x-.25,y+(s-y)*.68,kind===1?4.7:3.8);
+  g.beginPath();g.arc(x,y,weight*2.77,0,7);g.fillStyle=ink[2];g.fill();
+  g.restore()
+ }
+ g.save();g.setTransform(n/100,0,0,n/100,0,0);g.fillStyle=ink[0];g.fillRect(0,0,100,100);
+ fill(3,a.chest);
+ wing(a.second,9,a.second?.[11],.66);wing(a.fin,11,a.fin?.[11],.58);
+ for(let i=0;i<a.limbs.length;i++)fill(i+4,a.limbs[i][1]);
+ fill(8,a.head[5]);if(a.crest)fill(10,a.crest);
+ wing(a.wing,1,rig[1][2],sid==="baby"?.83:sid==="skeleton"?1.5:1);
+ if(a.safe)fill(12,a.safe);
+ g.restore();
+ const colors=g.getImageData(0,0,n,n).data;
+ const lut=new Map(fitKeys.map((x,i)=>[x,i])),table=new Uint8Array(n*n);
+ const around=[-1,1,-n,n,-n-1,-n+1,n-1,n+1];
+ function key(k){return colors[k]*65536+colors[k+1]*256+colors[k+2]}
+ for(let i=0;i<n*n;i++){
+  const k=4*i;
+  let zone=lut.get(key(k));
+  if(zone===undefined){
+   // A blended edge may look like an unrelated label. Only consider
+   // materials that really touch this pixel, including the thin wing bones.
+   let best=1e7;
+   const r=colors[k],gr=colors[k+1],b=colors[k+2];
+   for(let delta of around){
+    const c=key(k+4*delta),id=lut.get(c);
+    if(id===undefined)continue;
+    const d=(r-(c>>16))**2+(gr-(c>>8&255))**2+(b-(c&255))**2;
+    if(d<best){best=d;zone=id}
+   }
+   if(zone===undefined)zone=table[i-1]||0
+  }
+  table[i]=zone
+ }
+ return table
+}
+function fitModel(source,sid,n){
+ const plate=surface(n),mg=plate.getContext("2d",{willReadFrequently:true});
+ const zone=bodyLabels(mg,sid,n);
+ plate.width=plate.height=1;
+ const a=anatomy[sid],rig=rigs[sid],spine=buildLine(a.spine),legs=a.limbs.map(l=>buildLine(l[0]));
+ const [hx,hy,rx,ry,angle]=a.head,cs=Math.cos(angle),sn=Math.sin(angle);
+ const wing=wingFan(a.wing),small=wingFan(a.second),fin=wingFan(a.fin);
+ const total=n*n,uv=new Uint16Array(total*2),ink=new Uint8Array(total),mat=new Uint8Array(total);
+ const pix=source.pixels,q={u:0,v:0,normal:0,r:0},special=sid==="shadow"||sid==="void";
+ // A low-frequency average of the source luminance recovers shadows and
+ // small scales without letting the old pigment tint the new one.
+ const sum=new Float32Array((n+1)*(n+1)),count=new Uint32Array(sum.length),stride=n+1;
+ for(let y=0;y<n;y++){
+  let running=0,num=0;
+  for(let x=0;x<n;x++){
+   const k=(y*n+x)*4,j=(y+1)*stride+x+1;
+   if(pix[k+3]>99){running+=pix[k]*.25+pix[k+1]*.6+pix[k+2]*.15;num++}
+   count[j]=count[j-stride]+num;sum[j]=sum[j-stride]+running
+  }
+ }
+ const size=Math.max(2,Math.round(n*.022)),lighting=new Int8Array(total);
+ for(let i=0;i<total;i++){
+  const k=i*4;
+  if(pix[k+3]<3)continue;
+  const ix=i%n,iy=(i/n)|0,x=(ix+.5)*100/n,y=(iy+.5)*100/n;
+  let r=pix[k],g=pix[k+1],b=pix[k+2],l=r*.25+g*.6+b*.15;
+  const x1=Math.max(ix-size,0),x2=Math.min(n,ix+size+1),y1=Math.max(0,iy-size)*stride,y2=Math.min(n,iy+size+1)*stride;
+  let hits=count[x2+y2]-count[x2+y1]-count[x1+y2]+count[x1+y1];
+  let local=hits?(sum[x2+y2]-sum[x2+y1]-sum[x1+y2]+sum[x1+y1])/hits:l;
+  let z=zone[i],u=40,v=60,amount=1,normal=.96,m=0;
+  // Preserve the segmentation of the original accessories, magic and flame.
+  if((sid==="nimbus"&&z!==1&&z!==2&&z!==3&&r>140&&g>139&&b-r<39&&!(x>74&&y>35))||
+     (sid==="skeleton"&&g-r>25&&b-r>23)||
+     (sid==="thorn"&&g>r*.98&&g>b*1.35&&y>41)||
+     (sid==="pirate"&&((y<42&&x>43&&r>g*1.35)||(x>44&&x<54&&y<53&&y>44&&r>g*1.22)))||
+     (sid==="pirate"&&z===8&&x<66.4&&x>53&&y<50.3&&y>38.5&&r>g*.82&&g<89)||
+     (sid==="fire"&&x<23.1&&y>41)||
+     (sid==="mochi"&&x>46&&g>r*.73&&b<g*.96&&y<28)||
+     (sid==="ice"&&pix[k+3]<97&&y>44))z=12;
+  if(z===12){
+   amount=0;m=5
+  }else if(z===1||z===9||z===11){
+   projectWing(z===1?wing:z===9?(small||wing):(fin||wing),x,y,q);
+   u=Math.min(46.8,Math.max(1.1,q.u));v=Math.min(46.7,Math.max(1.1,q.v));
+   normal=q.normal;amount=z===1?.96:.82;m=1
+  }else if(z===2){
+   normal=.88;amount=0;m=3
+  }else if(z===8){
+   // A domed forehead turning away at the temples. Keep the muzzle,
+   // eyes and lips free, and carry the design around the rear of the skull.
+   const dx=((x-hx)*cs+(y-hy)*sn)/rx,dy=((y-hy)*cs-(x-hx)*sn)/ry;
+   const ex=sid==="pirate"?rig[4][1]:rig[3][0],behind=(ex[0]-x)/rx,above=(ex[1]-y)/ry;
+   u=74+22.5*fitCurve(dx*(1+.19*dy*dy))+.95*dy;
+   v=26+19.7*fitCurve(dy*(1+.18*dx*dx))+.95*dx*dx;
+   normal=Math.sqrt(fit01(1-.8*(dx*dx+dy*dy)));
+   const brow=fitEase((above-.14)*1.95),temple=fitEase((behind-.18)*2.12);
+   amount=Math.max(brow*.83,temple*.84)*fitEase((dy+.995)*5)*fitEase((.91-dy)*3);
+   if(x>ex[0]+rx*.48)amount*=.55;
+   if(sid==="knight")amount*=.49;
+   if(sid==="pirate"&&x>62)amount*=fitEase((46-y)*.25);
+   m=0
+  }else if(z===10){
+   m=4;amount=0;normal=.86
+  }else if(z>=4&&z<8){
+   const limb=legs[z-4]||legs[0];
+   bendLimb(limb,x,y,q);
+   const roll=fitCurve(q.v),prog=q.u;
+   u=27+(z-4)*9+prog*24+2.7*roll*roll;
+   v=60.3+8.7*roll+1.1*Math.sin(prog*3.1);
+   normal=Math.sqrt(fit01(1-q.v*q.v*.86));
+   amount=(.21+.39*fitEase((prog-.09)*4))*fitEase((.95-prog)*3.9);
+   if(sid==="skeleton")amount*=.58;
+   m=0;
+   // Claws have their own keratin colour in the source.
+   if(prog>.55&&r>85&&g>64){
+    if((sid==="baby"&&r>=g*.98&&b<g*.67)||(sid==="forest"&&r>g*1.22&&b<g*.64)||
+       (sid==="mochi"&&g>b*.995&&g>r*.64&&b<g*.89)||
+       (sid==="fire"&&g>r*.43&&b<g*.82)||
+       (sid==="viking"&&g>r*.78&&b<g*.84)||
+       (sid==="ice"&&r>g*.75)||(sid==="nimbus"&&b<r*1.05)||
+       (sid==="knight"&&r>g*1.05&&g>r*.74&&b>r*.48))m=5
+   }
+  }else{
+   projectLine(spine,x,y,q);
+   const roll=fitCurve(q.v),span=.43+.57*fitEase((q.r-1)/7.6);
+   // Wrap across the round cross-section, tapering down to the tail.
+   u=1+q.u*97.5+3.1*roll*roll*span-1.25*roll;
+   v=60.5+roll*11.05*span;
+   normal=Math.sqrt(fit01(1-.83*q.v*q.v));
+   if(z===3){
+    m=2;amount=.044;v=71+roll*4.4
+   }
+   if(sid==="skeleton"){
+    // The spine has separate vertebrae; each rib arches around the chest.
+    if(x>42&&x<66&&y>51){
+     u=42+(x-43)*1.65+2.2*Math.cos(.32*(y-62));
+     v=54+(y-55)*1.11;amount=.61
+    }else amount=.76
+   }
+  }
+  if(m===5){
+   // Keep teeth, armatures and the dark inside of the mouth. The green
+   // skin around a smile must still accept the current colour.
+   if(((sid==="baby"||sid==="forest")&&g>r*1.1)||(sid==="pirate"&&x>51&&x<74&&g>r*1.31&&b>r*1.4)){m=0;z=8}
+   else source.base[i]=255;
+   amount=0
+  }
+  zone[i]=z;
+  const deep=special?79:98,lit=source.light[i],texture=Math.max(-.46,Math.min(.37,(l-local)/deep));
+  let tone=lit*.78+texture*.84+(normal-.73)*.48;
+  if(m===2&&sid!=="titan")tone-=.24;
+  if(z===8&&normal<.65)tone-=.075;
+  if(m===3)tone+=.04;
+  lighting[i]=Math.round(Math.max(-1.92,Math.min(1.96,tone))*64);
+  uv[i*2]=Math.round(fit01(u/100)*65535);
+  uv[i*2+1]=Math.round(fit01(v/100)*65535);
+  ink[i]=Math.round(255*amount);
+  mat[i]=m
+ }
+ // Feather joins in a narrow strip, guided by the source image. Keep the
+ // line drawing intact instead of blurring across the entire sprite.
+ const joins=[],reach=n>200?2:1,dirs=[-1,1,-n,n];
+ for(let i=reach*n+reach;i<total-reach*n-reach;i++){
+  if(pix[i*4+3]<45||mat[i]===5||source.base[i]>140)continue;
+  const z=zone[i];
+  for(let dist=1;dist<=reach;dist++){
+   let match=-1,score=1000;
+   for(let j=0;j<4;j++){
+    const other=i+dirs[j]*dist;
+    if(zone[other]===z||pix[other*4+3]<80||source.base[other]>170)continue;
+    const delta=Math.abs(lighting[i]-lighting[other]);
+    if(delta<score){score=delta;match=other}
+   }
+   if(match<0)continue;
+   const soft=z===10||zone[match]===10||z===3||zone[match]===3;
+   const f=(dist===1?(soft?.35:.23):(soft?.17:.067))/(1+score*.032);
+   joins.push(i*4,match*4,f);break
+  }
+ }
+ return {uv,ink,mat,lighting,joins:new Float32Array(joins)}
+}
+const fittedPaint={
+ candycane:"ffded2 de1b39 fff4ca f85063 47c2b9",honeybee:"ffb910 cdf7ff ffe69d 271837 382033",
+ orca:"1d3255 8ddbee e1f8ff 12344d a1e5ef",sunflowers:"14665a 20856e 8dcf85 194b50 e9b72a",
+ patchwork:"de7363 43a09a ffc889 303655 f9b445",origami:"ed6437 12b3a5 fde09a 8f2f25 ffb423",
+ porcelain:"e9f4ff 376cdf eef5fc 2850aa d5a145",raceday:"e61328 191832 ffb782 99132d fdf0da",
+ clockwork:"1d4c50 256267 af682d c4843b e7b359",moonmoth:"874391 d683be f299a6 381653 ffe4ab",
+ circuit:"183455 0e344b 0b6570 17b6ab abed4d",stainedglass:"6541a2 02899f fcad61 281639 28bfcb",
+ tiger:"fa8b23 ffc87d ffeacf 402527 442232",koi:"fff1d2 ff5e1b fff8ea 292439 ff591a",
+ magma:"5c262b 60292c f48631 e45820 ff9a30",onyx:"431531 300f21 892342 a91a30 d81138",
+ aurora:"329baf 36bcb5 8adad4 542da3 f697c4",prism:"d96caf 4ceacc ffd492 b63587 ffbc4a",
+ holo:"b965d7 ff4dba 64ebff 913bab 52fff4",pearl:"f3dffc e4edf7 fdeaff b686df a2f4f4",
+ gilded:"ffbc27 35213d fbe08c 493136 e88a1c",eclipse:"39223e 4b2044 d47435 d76e24 fbb831",
+ royal:"6830ba bf45e7 f3bd4d c88a3d ffce50",ghost:"a1d2ee 9affff eefcff 64abd6 caf8ff",
+ bloodmoon:"910e32 4e0b27 e34947 530934 fe6347",venom:"23412a 55b622 86c423 2e5608 c6ff3c",
+ neon:"08b84b 196770 66e3ac d3ec25 e9ff23",carbon:"273752 2289b0 488395 5992bc 1ce8ff",
+ ivory:"e0cd9d fff6d9 f6e5bb b48860 d89d60",jade:"007459 28d983 9571d9 b78aff c7a3ff",
+ copper:"a8441b f08b44 60cfbb b36c39 33c3b4",lava:"d9360b b13d14 ffad31 78132e ff840b"
+};
+function coatPalette(pal){
+ const raw=fittedPaint[pal.id]||dyes[pal.id];
+ const cols=raw.split(" ").map(color=>color.match(/../g).map(s=>parseInt(s,16)));
+ const mix=(x,y,k)=>x.map((s,i)=>s*(1-k)+y[i]*k);
+ const [body,wing,belly,rib=mix(body,wing,.18),crest=mix(wing,belly,.31)]=cols;
+ return [body,wing,belly,rib,crest]
+}
+function applyFit(src,sid,pal,n,dst){
+ const mesh=src.mesh||(src.mesh=fitModel(src,sid,n));
+ const {ink,uv,lighting,mat}=mesh;
+ const d=coatPalette(pal),p=makePrint(pal,n),pixels=src.pixels,scale=(n-1.0001)/65535;
+ const step=4*n;
+ for(let i=0,k=0;i<n*n;i++,k+=4){
+  const alpha=pixels[k+3];if(alpha<3)continue;
+  const u=scale*uv[2*i],v=scale*uv[2*i+1],ix=u|0,iy=v|0;
+  const offset=(iy*n+ix)*4,h=u-ix,s=v-iy,b0=(1-h)*(1-s),b1=h*(1-s),b2=(1-h)*s,b3=h*s;
+  const edge=src.edge[i],lit=lighting[i]/64;
+  let amount=ink[i]/255;
+  const m=mat[i],tint=d[m]||d[0];
+  const keep=src.base[i]/255;
+  const dark=Math.min(1,Math.max(0,-lit)),spot=fit01((lit-.27)*.64);
+  const relief=lit<0?Math.max(.125,1+lit*.54):1+.18*lit;
+  const shine=spot*spot*.68+.042*Math.max(0,lit);
+  for(let ch=0;ch<3;ch++){
+   let f=offset+ch;
+   const pigment=p[f]*b0+p[f+4]*b1+p[f+step]*b2+p[f+step+4]*b3;
+   const dye=tint[ch]+(pigment-tint[ch])*amount;
+   let shaded=Math.min(255,dye*relief);
+   shaded+=(255-shaded)*shine+edge*.65+dark*(ch===2?10:4);
+   const raw=pixels[k+ch]*1.02-1+edge*.53;
+   let value=shaded+(raw-shaded)*keep;
+   const rim=src.rim[i];
+   if(rim>0)value+=(255-value)*rim*.34;else if(rim<0)value*=1+rim*.29;
+   dst[k+ch]=value
+  }
+  dst[k+3]=alpha
+ }
+ const joins=mesh.joins;
+ for(let j=0;j<joins.length;j+=3){
+  const k=joins[j]|0,other=joins[j+1]|0,f=joins[j+2];
+  for(let ch=0;ch<3;ch++)dst[k+ch]+=(dst[other+ch]-dst[k+ch])*f
+ }
+}
+
 // Body, wing and underbelly dyes. Lighting is applied from the source art
 // after the colour pass, so scales and folds survive even on white skins.
 const dyes={
@@ -1677,7 +2241,7 @@ const dyes={
  bloodmoon:"830d27 3e103e fe645b",tiger:"f88f21 f6c679 fff1c7",melon:"ed517e 46b952 f6c88c"
 };
 function surface(n){let el=document.createElement("canvas");el.width=el.height=n;return el}
-function makePrint(pal,rig,n){
+function makePrint(pal,n){
  const out=surface(n),g=out.getContext("2d",{willReadFrequently:true});
  const id=pal.id,[a,b,c]=dyes[id]?dyes[id].split(" ").map(t=>"#"+t):[pal.body,pal.wing,pal.accent];
  const tau=Math.PI*2;
@@ -1717,14 +2281,12 @@ function makePrint(pal,rig,n){
    g.closePath();g.strokeStyle=col;g.lineWidth=sz*.115;g.stroke()
   }
  }
- const [px,py]=rig[1],wx=px-13,wy=py-12,hx=rig[3][0][0],hy=rig[3][0][1];
- const wing=new Path2D(rig[1][2]);
+ const px=42,py=14,wx=26,wy=23,hx=74,hy=28;
+ const wing=new Path2D("M0 0H48V48H0Z");
  g.scale(n/100,n/100);g.lineJoin="round";g.lineCap="round";
  coat(grad(48,17,51,77,b,a,a,c));
  patch(wing,grad(px,py,wx-8,wy-10,a,b,b,c));
- // The shift between the brow and belly follows the face on each species.
- g.save();g.globalAlpha=.6;
- patch("M"+(hx-30)+" 82 Q"+(hx+3)+" "+(hy+20)+" "+(hx-1)+" "+(hy+12)+" L"+(hx+27)+" "+(hy+11)+" V82Z",grad(50,hy+10,50,73,a,c,c));g.restore();
+
  g.save();
  switch(id){
  case "ocean":case "aqua":case "mint":case "frost":{
@@ -1801,11 +2363,15 @@ function makePrint(pal,rig,n){
  case "carbon":{
    coat(grad(8,27,84,58,"#122137","#47566b","#142239"));g.save();g.translate(50,50);g.rotate(-.43);
    for(let j=-35;j<35;j++)for(let i=-21;i<21;i++){g.fillStyle=(j+i)%2?"#040a2277":"#ffffff12";g.fillRect(i*3.3,j*2,3,1.8)}g.restore();
-   patch("M0 54L33 66 64 50 99 53M0 50L33 62 64 46 99 49","#32eaff",1.35);break}
+   patch("M0 59L32 59 45 63 70 63 90 60H100M0 56L32 56 45 60 70 60 90 57H100","#32eaff",1.35);break}
  case "tiger":{
-   for(let i=0;i<13;i++){
-    let x=i*8,y=20+rand()*13;patch("M"+x+" "+y+"q-7 12 3 23q-4 -9 3 -23Z M"+x+" 76q-7 -16 3 -23q-4 11 3 23Z","#311e22")
-   }break}
+  for(let i=0;i<10;i++){
+   let x=i*10+1,f=i%2?2:6;
+   patch("M"+x+" 47q-3 7 3 "+(11+f)+"q-1 -5 3 -"+(11+f)+"Z M"+(x+3)+" 74q-5 -9 2 -"+(13-f*.68)+"q-1 6 3 "+(13-f*.68)+"Z","#311e22")
+  }
+  for(let i=0;i<11;i++){
+   let x=9*i;patch("M"+x+" 5q-5 11 2 25q-2 -12 4 -25Z M"+(x+5)+" 43q-5 -10 1 -17q-1 7 3 17Z","#301e24")
+  }break}
  case "melon":{
    coat(grad(38,33,45,73,"#ff8199","#ec365b","#ff809a","#fff3b3","#45bc52","#147d3a"));
    patch(wing,grad(21,27,40,47,"#0e8439","#8cd443","#fff3b3"));
@@ -1824,18 +2390,18 @@ function makePrint(pal,rig,n){
  case "candycane":{
   coat("#fff4d8");
   for(let i=-1;i<=8;i++){
-   let path="M"+(i*15)+" 4q12 19 -3 39t-10 45";
+   let path="M"+(i*15)+" 1q-9 20 -3 40t12 43";
    patch(path,"#ef1742",6.5);patch(path,"#ff6c8122",4);
-   patch("M"+(i*15+6)+" 4q12 19 -3 39t-10 45","#179d94",1.34)
+   patch("M"+(i*15+6)+" 1q-9 20 -3 40t12 43","#179d94",1.34)
   }break}
  case "honeybee":{
   coat("#ffb508");
-  for(let i=0;i<6;i++)patch("M"+(i*20-7)+" 12q-19 29 10 69","#231a2b",8.6);
+  for(let i=0;i<6;i++)patch("M"+(i*17-4)+" 8q-8 30 5 70","#231a2b",8.6);
   patch(wing,grad(px,py,wx-5,wy,"#5cc3d9","#b6efff","#fffbe8"));g.save();g.clip(wing);honey("#55819daa",3.9);g.restore();break}
  case "orca":{
   coat(grad(24,22,57,79,"#0c294d","#0b1629","#153456"));
-  patch("M2 57Q42 77 63 56T99 47V80H2Z","#e5fbff");
-  patch("M0 56Q38 77 63 55T99 46","#29bfd7",.9);
+  patch("M0 63Q44 65 65 63T100 63V80H0Z","#e5fbff");
+  patch("M0 63Q44 65 65 63T100 63","#29bfd7",.9);
   dot(hx-8,hy-7,7.8,"#fbffff",3.5,-.4);dot(wx,wy,8,"#dbffff",2.4,.4);dot(40,56,4.5,"#dbffff",2,-.44);break}
  case "patchwork":{
   g.translate(48,49);g.rotate(-.25);
@@ -1855,7 +2421,7 @@ function makePrint(pal,rig,n){
   g.save();g.clip(wing);g.translate(wx,wy);g.rotate(.26);
   for(let j=-10;j<10;j++)for(let i=-10;i<10;i++){g.fillStyle=(j+i)%2?"#151630":"#fffcf6";g.fillRect(i*4.9,j*4.9,5,5)}
   g.restore();
-  patch("M1 62Q45 74 66 44T99 28","#fff9ed",7);patch("M1 62Q45 74 66 44T99 28","#161627",3.3);
+  patch("M-1 60Q35 59 65 60T103 60","#fff9ed",5.5);patch("M-1 60Q35 59 65 60T103 60","#161627",2.57);
   break}
  case "sunflowers":{
   coat(grad(13,20,44,75,"#115c56","#0b484c","#24876e"));
@@ -1892,7 +2458,7 @@ function makePrint(pal,rig,n){
   g.fillStyle="#0d1935";g.fillRect(wx-5,wy-4.1,10,8.2);g.strokeStyle="#11fac3";g.lineWidth=.74;g.strokeRect(wx-5,wy-4.1,10,8.2);star(wx,wy,3,"#d4ff36");break}
  case "moonmoth":{
   coat(grad(41,21,53,76,"#f092b1","#512570","#3f225f","#ce577a"));
-  patch("M0 61Q26 51 35 65T67 51T96 58","#ffbf8d",2.7);
+  patch("M0 60Q19 56 35 61T67 61T102 60","#ffbf8d",2.7);
   for(let [x,y,r] of [[wx,wy,7.8],[39,60,4.6],[24,60,3.6],[hx-12,hy,3.4]]){
    dot(x,y,r,"#241b4f");ring(x,y,r*.84,"#ffca99",r*.18);ring(x,y,r*.65,"#df4781",r*.18);dot(x,y,r*.47,"#372057");dot(x-r*.16,y-r*.05,r*.3,"#ffecaf");dot(x,y-r*.19,r*.31,"#372057")
   }
@@ -1930,15 +2496,15 @@ function makePrint(pal,rig,n){
    dot(x,y,r,"#74e7ff55");ring(x,y,r,"#daffff",.72);dot(x-r*.44,y-r*.42,r*.19,"#fff")
   }break}
  case "ocean":{
-  patch("M0 55Q17 66 27 60T57 57T100 51L100 87H0Z",grad(0,56,2,76,"#1980bb","#20b0ea","#b8f5fc"));
-  patch("M0 55Q17 66 27 60T57 57T100 51","#e2fdff",1.5);
+  patch("M0 61Q17 64 27 61T57 61T100 61L100 87H0Z",grad(0,56,2,76,"#1980bb","#20b0ea","#b8f5fc"));
+  patch("M0 61Q17 64 27 61T57 61T100 61","#e2fdff",1.5);
   g.save();g.translate(wx,wy);
   patch("M-9 5Q-4 -9 3 -5Q8 -4 7 1Q4 -4 0 0Q-1 6 8 4Q2 10 -9 5","#d9fcff");g.restore();break}
  case "gilded":{
   coat(grad(32,19,64,78,"#865014","#ffba1a","#ffe27b","#be7519","#fee681"));
   patch(wing,grad(px,py,wx-9,wy,"#e7a434","#291730","#26152a","#d69a19"));
   patch(wing,"#ffd543",1.4);star(wx,wy,6,"#fff67b");
-  patch("M4 54Q26 74 68 45M2 57Q31 79 72 46","#552839",1.6);
+  patch("M0 59Q14 61 47 59T100 59M0 62Q14 64 47 62T100 62","#552839",1.6);
   for(let i=0;i<12;i++)star(rand()*87,15+rand()*55,1.8,"#fffcd7");
   break}
  case "sunrise":{
@@ -1947,8 +2513,8 @@ function makePrint(pal,rig,n){
   for(let j=0;j<12;j++){g.save();g.translate(wx,wy);g.rotate(tau*j/12);patch("M0 0L-2 -15L2 -15Z","#ffe39c");g.restore()}
   dot(wx,wy,4.6,"#fff3ba");g.restore();break}
  case "midnight":{
-  patch("M10 60L22 63L31 57L46 58L54 50 M46 58L53 64L61 61","#afd5ff",.57);
-  for(const [x,y] of [[10,60],[22,63],[31,57],[46,58],[54,50],[53,64],[61,61]]){
+  patch("M10 60L22 63L31 57L46 58L54 54 M46 58L53 64L61 61","#afd5ff",.57);
+  for(const [x,y] of [[10,60],[22,63],[31,57],[46,58],[54,54],[53,64],[61,61]]){
    dot(x,y,1.1,"#a4d5ff");star(x,y,2,"#fff3c9")
   }
   dot(wx,wy,4.9,"#fff5b9");dot(wx+1.9,wy-1.4,4.6,"#404578");star(wx+4,wy-3,1.5,"#fdfcff");break}
@@ -1977,12 +2543,12 @@ function makePrint(pal,rig,n){
    patch("M-2.5 0 0 -3.4 0 .4Z","#ff7b99");g.restore()
   }break}
  case "obsidian":{
-  patch("M0 60L22 67 44 55 53 60 66 48M31 62L34 53 43 49 37 40","#c1d9e3",1.12);
+  patch("M0 58L22 63 44 58 53 60 66 53M31 62L34 56 43 53 37 51","#c1d9e3",1.12);
   patch(wing,"#cad3ee",1);break}
  case "neon":{
   patch(wing,"#092a40");patch(wing,"#d4ff1b",1.55);
   patch("M"+(wx+2)+" "+(wy-6)+"l-6 7 4 1 -2 6 8 -9 -5 0 3 -5Z","#38ffb6");
-  patch("M0 58Q19 67 43 57T67 46","#b7ff21",1.36);break}
+  patch("M0 62Q19 65 43 60T100 60","#b7ff21",1.36);break}
  case "toxic":{
   g.save();g.clip(wing);coat("#8abc00");
   for(let i=0;i<9;i++)dot(9+i*5,36+Math.sin(i)*6,2.25,"#223b1c",4,.3);
@@ -1997,14 +2563,7 @@ function makePrint(pal,rig,n){
    }
   }break}
  }
- // Fade busier patterns across the muzzle, keeping the outer crest and ears.
- const eye2=rig[3][1],cx=eye2?(hx+eye2[0])*.5:hx+1,cy=hy+1;
- const face=({prism:"#eb6cb3",aurora:"#1ac7bd",holo:"#b66eef",pearl:"#ffd3e9",koi:"#fff3de",ghost:"#c8eeff",venom:"#366643",magma:"#733125",onyx:"#40132c",stainedglass:"#643999",moonmoth:"#844396",clockwork:"#30505a",patchwork:"#ea8074",honeybee:"#ffc023",origami:"#f76831"})[id]||a;
- g.save();g.translate(cx,cy);g.scale(eye2?19:14,12);
- const wash=g.createRadialGradient(0,0,0,0,0,1.08);
- wash.addColorStop(0,face+"ff");wash.addColorStop(.53,face+"d5");wash.addColorStop(1,face+"00");
- g.globalAlpha=!dyes[id]||["tiger","onyx","koi","magma","storm","bloodmoon","carbon","royal"].includes(id)?1:.69;
- g.fillStyle=wash;g.fillRect(-1.1,-1.1,2.2,2.2);g.restore();
+
  const print=g.getImageData(0,0,n,n).data;out.width=out.height=1;return print;
 }
 const artBases=new Map(),painted=new Map(),portraits=new Map();
@@ -2053,21 +2612,21 @@ function sourceArt(d,n){
  g.globalCompositeOperation="source-over";
  const pixels=g.getImageData(0,0,n,n).data;
  g.clearRect(0,0,100,100);
- for(let [x,y,rx,ry] of [...rig[3],...rig[4]]){
+ for(let [x,y,rx,ry] of rig[3]){
   g.save();g.translate(x,y);g.scale(rx,ry);
   let stop=g.createRadialGradient(0,0,0,0,0,1.26);
-  stop.addColorStop(0,"#fff");stop.addColorStop(.58,"#fff");stop.addColorStop(1,"#fff0");g.fillStyle=stop;
+  stop.addColorStop(0,"#fff");stop.addColorStop(.64,"#fff");stop.addColorStop(1,"#fff0");g.fillStyle=stop;
   g.fillRect(-1.3,-1.3,2.6,2.6);g.restore();
  }
- if(gear[sid])for(let s of gear[sid])drawMask(g,s,"#ffffffed");
- if(sid==="fire")drawMask(g,"M4 35L23 43 26 58 23 73 4 72Z","white");
+
  const mask=g.getImageData(0,0,n,n).data;
  const base=new Uint8Array(total),lit=new Float32Array(total);
  for(let i=0,k=0;i<total;i++,k+=4){
   const r=pixels[k],b=pixels[k+2],z=pixels[k+1],u=mask[k+3];
   let keep=u;
-  if((sid==="baby"||sid==="forest") && z>r*1.1 && z>b*1.6 && z>90)keep*=.12;
-  if((sid==="fire"||sid==="coral"||sid==="mochi") && r>z*1.6 && r>b*1.4 && r>125 && i%n>n*.49)keep*=.15;
+  if((sid==="baby"||sid==="forest")&&z>r*1.05&&z>b*1.65&&z>77)keep*=.07;
+  if(sid==="knight"&&z>79&&r>z*1.12&&b<z*.77)keep*=.08;
+  if((sid==="fire"||sid==="coral"||sid==="mochi") && r>z*1.17 && r>b*1.026 && r>91 && i%n>n*.49)keep*=.056;
   base[i]=sid==="skeleton"&&z-r>36&&b-r>28?255:keep;
   lit[i]=r*.25+z*.60+b*.15
  }
@@ -2096,30 +2655,22 @@ function getPaint(d,pal,thumb=false){
  if(pot.has(key))return pot.get(key);
  const source=sourceArt(d,n),pixels=source.pixels;
  const trim=rig[5].match(/../g).map(v=>parseInt(v,16));
- const natural=id==="natural",p=natural?null:makePrint(pal,rig,n),c=surface(n),g=c.getContext("2d");
- const pic=g.createImageData(n,n),dst=pic.data;
- for(let i=0,k=0;i<n*n;i++,k+=4){
-  const alpha=pixels[k+3];
-  if(alpha<3)continue;
-  const light=source.light[i],edge=source.edge[i];
-  let keep=natural?1:source.base[i]/255;
-  if(!natural&&id!=="ghost"&&light< -1.35)keep=Math.max(keep,Math.min(.83,(-light-1.35)*1.75));
-  const shine=Math.max(0,light-.35)*.24,shadow=light<=0?Math.max(.115,1+.54*light):1+.145*light;
+ const c=surface(n),g=c.getContext("2d");
+ const pic=g.createImageData(n,n),dst=pic.data,natural=id==="natural";
+ if(natural){
   const soft=sid==="shadow"||sid==="void"?6:0;
-  for(let ch=0;ch<3;ch++){
-   let src=pixels[k+ch],v=src*1.04-3+soft+edge*.63;
-   if(keep<1){
-    const pigment=p[k+ch],shade=Math.min(255,pigment*shadow);
-    let value=shade+(255-shade)*shine+edge*.65+((ch===2?10:4)*Math.max(0,-light));
-    v=v*keep+value*(1-keep)
-   }
+  for(let i=0,k=0;i<n*n;i++,k+=4){
+   const alpha=pixels[k+3];if(alpha<3)continue;
    const rim=source.rim[i];
-   if(rim>0)v+=((natural?trim[ch]*.44+143:255)-v)*rim*.44;
-   else if(rim<0)v*=1+rim*.27;
-   dst[k+ch]=v;
+   for(let ch=0;ch<3;ch++){
+    let v=pixels[k+ch]*1.04-3+soft+source.edge[i]*.63;
+    if(rim>0)v+=((trim[ch]*.44+143)-v)*rim*.44;
+    else if(rim<0)v*=1+rim*.27;
+    dst[k+ch]=v
+   }
+   dst[k+3]=alpha
   }
-  dst[k+3]=alpha;
- }
+ }else applyFit(source,sid,pal,n,dst);
  g.putImageData(pic,0,0);
  g.setTransform(n/100,0,0,n/100,0,0);
  g.globalCompositeOperation="source-atop";
@@ -2146,6 +2697,7 @@ function getPaint(d,pal,thumb=false){
 function articulate(c,rig){
  if(c.parts)return c.parts;
  const n=304;
+ const bridge=surface(n),joint=bridge.getContext("2d");
  const body=surface(n),g=body.getContext("2d");
  g.imageSmoothingQuality="high";g.drawImage(c,0,0,n,n);g.scale(n/100,n/100);
  function hinge(spec,radius){
@@ -2155,9 +2707,20 @@ function articulate(c,rig){
   // A small overlapping area closes the shoulder as the wing rotates.
   g.globalCompositeOperation="destination-out";drawMask(g,shape,"#fff");
   g.save();g.globalCompositeOperation="source-over";g.beginPath();g.arc(x,y,radius,0,Math.PI*2);g.clip();g.drawImage(c,0,0,100,100);g.restore();
+  // Extend the fixed side slightly along the cut, only at the pivot.
+  // This covers the inside of a bend even on a thick or forked tail.
+  const isWing=spec===rig[1];
+  joint.save();joint.clearRect(0,0,n,n);joint.scale(n/100,n/100);
+  // Clip the completed bridge, keeping the matte out of the AA fringe.
+  joint.lineJoin="round";joint.strokeStyle="#fff";joint.lineWidth=isWing?5.8:4.1;
+  joint.stroke(new Path2D(shape));joint.globalCompositeOperation="source-in";
+  joint.drawImage(c,0,0,100,100);joint.restore();
+  g.save();g.beginPath();g.arc(x,y,isWing?7.2:13,0,Math.PI*2);g.clip();
+  g.globalCompositeOperation="destination-over";g.drawImage(bridge,0,0,100,100);g.restore();
   return {tile,x,y};
  }
  const wing=hinge(rig[1],3.7),tail=hinge(rig[2],4);
+ bridge.width=bridge.height=1;
  if(c.aura){
   // Bake each moving outline into its own tile. No blurred shadow on the game loop.
   const blur=surface(128),k=blur.getContext("2d");
@@ -3590,7 +4153,7 @@ function resetMeter(){
  resetTimingWindow();
  meter.taps=meter.fps=0;
  meter.draw=meter.queue="–";
- meter.el.textContent="V4 · Tap to measure";
+ meter.el.textContent="V5 · Tap to measure";
 }
 function noteTap(e){
  meter.taps++;
@@ -3622,7 +4185,7 @@ function showFrame(t,start){
  }
  if(changed){
   var gap=Math.round(Math.max(meter.peak,meter.gap));
-  meter.el.textContent="V4 · "+(meter.fps||"–")+" fps · "+meter.taps+(meter.taps===1?" tap":" taps")+
+  meter.el.textContent="V5 · "+(meter.fps||"–")+" fps · "+meter.taps+(meter.taps===1?" tap":" taps")+
     "\nQueue "+meter.queue+" · Draw "+meter.draw+" · Gap "+(gap?gap+" ms":"–");
  }
 }
