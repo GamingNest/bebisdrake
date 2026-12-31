@@ -25,7 +25,15 @@ button{font:inherit;color:#fff;border:0;cursor:pointer}
 #game{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 #game{contain:strict;-webkit-touch-callout:none}
 
-#perf{position:fixed;pointer-events:none;left:50%;bottom:max(66px,calc(env(safe-area-inset-bottom) + 52px));transform:translateX(-50%);z-index:4;font:600 10px ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:.015em;background:#081231ef;color:#c9f8ff;border:1px solid #68d7e877;border-radius:8px;padding:4px 9px}
+#perf{
+  position:fixed;pointer-events:none;left:50%;transform:translateX(-50%);z-index:4;
+  bottom:max(59px,calc(env(safe-area-inset-bottom) + 52px));width:min(265px,96vw);height:35px;
+  contain:strict;white-space:pre;text-align:center;padding:3px 0;
+  font:600 clamp(9px,2.7vw,10px)/13px ui-monospace,Menlo,monospace;
+  font-variant-numeric:tabular-nums;color:#c9f8ff;background:#081231ef;
+  border:1px solid #68d7e877;border-radius:8px;
+}
+#perf::first-line{color:white}
 #hud{position:fixed;inset:0;pointer-events:none;z-index:3}body:has(#overlay:not(.hidden)) #hud{display:none!important}
 .hudbox{position:absolute;top:max(10px,env(safe-area-inset-top));padding:6px 11px;border-radius:13px;background:#080a1ddd;border:1px solid #a06cff55;text-align:center}
 .hudbox small{display:block;color:#aeb8d7;font-size:8px;font-weight:900;letter-spacing:.12em}.hudbox b{font-size:22px}
@@ -836,15 +844,24 @@ function flightStep(elapsed){
   if(elapsed>.100){carry=prevDt=olderDt=0;return framePeriod}
   var raw=Math.min(.05,elapsed);
   if(prevDt&&olderDt){
-    var median=raw+prevDt+olderDt-Math.min(raw,prevDt,olderDt)-Math.max(raw,prevDt,olderDt);
-    // Follow a real refresh rate change, including 120/60/30 Hz transitions.
-    var stable=Math.abs(raw-prevDt)<.13*prevDt;
-    framePeriod+= (median-framePeriod)*(stable ? .65 : .075);
+    // Two matching samples let us follow a change of display refresh rate.
+    // Use their mean so rounded 16/17 ms timestamps don't bias the speed.
+    var change=(raw+prevDt)*.5-framePeriod;
+    if(Math.abs(raw-prevDt)<.15*prevDt){
+      framePeriod+=change*(Math.abs(change)>.16*framePeriod ? 1 : .06);
+    }else if(Math.abs(raw-olderDt)<.12*olderDt && Math.abs(raw-framePeriod)>.14*framePeriod){
+      // Some devices alternate two different intervals at steady load.
+      framePeriod+=change*.1;
+    }
     framePeriod=Math.max(1/240,Math.min(.05,framePeriod));
   }
   olderDt=prevDt;prevDt=raw;
+  // Only correct drift that survives a second callback. Touch processing can
+  // shift one callback forward and the next back by the same amount. In that
+  // case keep both steps even, without waiting to apply the flap.
   var delta=carry+raw-framePeriod;
-  var step=framePeriod+Math.max(-.35*framePeriod,Math.min(.35*framePeriod,delta*.15));
+  var drift=delta>0?Math.max(0,Math.min(carry,delta)):Math.min(0,Math.max(carry,delta));
+  var step=framePeriod+Math.max(-.30*framePeriod,Math.min(.30*framePeriod,drift*.12));
   step=Math.min(.05,step);
   carry=Math.min(.055,Math.max(-.035,carry+raw-step));
   return step;
@@ -1093,7 +1110,7 @@ _bgGradCache.key=key;_bgGradCache.grad=g;
 return g;
 }
 var vista=null;
-function drawMountains(m){
+function cacheMountains(m){
  const key=m.id+W+"x"+H+"@"+dpr,night=m.id==="dusk",h=H-85;
  if(!vista||vista.key!==key){
   let b=document.createElement("canvas"),r=dpr;
@@ -1123,6 +1140,10 @@ function drawMountains(m){
   shadeBackdrop(c);
   vista={key,b};
  }
+}
+function drawMountains(m){
+ cacheMountains(m);
+ const h=H-85,night=m.id==="dusk";
  if(ctx.canvas===canvas){
    ctx.setTransform(1,0,0,1,0,0);
    ctx.drawImage(vista.b,0,0);
@@ -1545,8 +1566,22 @@ for(var i=0;i<els.length;i++)paintHudCoin(els[i]);
 var dragonImgs={};
 ["baby","fire","ice","forest","shadow","gold","void","knight","nimbus","coral","thorn","mochi","viking","skeleton","pirate","titan"].forEach(function(id){
   var im=new Image();
-  im.onload=function(){if(typeof schedulePreviews==="function")schedulePreviews();if(id===spriteId(getDragon())&&mode!=="playing"){
-var tmp=document.createElement("canvas");tmp.width=tmp.height=1;paintDragon(tmp.getContext("2d"),getDragon(),paletteFor(),0,{still:true})}};
+  im.onload=function(){
+   schedulePreviews();
+   if(id!==spriteId(getDragon())||mode!=="menu")return;
+   // Prepare only the selected flight graphics while the home screen is idle.
+   function prepare(){
+    if(mode!=="menu"||id!==spriteId(getDragon())||!overlay.classList.contains("home-open"))return;
+    var m=getMap();
+    if((m.id==="sky"||m.id==="dusk")&&H>85&&W>0)cacheMountains(m);
+    if(selectedColor==="prism")return; // A new pattern is chosen on Play.
+    var tmp=document.createElement("canvas");
+    tmp.width=tmp.height=1;
+    paintDragon(tmp.getContext("2d"),getDragon(),paletteFor(),0,{pitch:0,tuck:0});
+   }
+   if(window.requestIdleCallback)window.requestIdleCallback(prepare,{timeout:350});
+   else setTimeout(prepare,0);
+  };
   im.src="dragons/"+id+".png?v=titan1";
   dragonImgs[id]=im;
 });
@@ -2824,6 +2859,7 @@ function loop(t){
   if(paused||mode==="menu"||mode==="dead"||document.hidden){last=0;requestAnimationFrame(loop);return}
   try{
   if(last&&t<=last){requestAnimationFrame(loop);return}
+  var frameStart=meter?performance.now():0;
   var dt=last?flightStep((t-last)/1000):framePeriod;
   last=t;
   var steps=Math.max(1,Math.ceil(dt*120));for(var step=0;step<steps;step++)update(dt/steps);
@@ -2843,7 +2879,7 @@ function loop(t){
   drawGround();
   drawTrail();drawDragon();
   drawChain();
-  if(meter)showFrame(t);
+  if(meter)showFrame(t,frameStart);
   }
   }catch(loopErr){
     console.error("Dragon Tap frame:",loopErr);
@@ -3536,41 +3572,65 @@ if(homeDragon)homeDragon.addEventListener("click",startFromHome);
 
 document.getElementById("sound").addEventListener("click",function(e){e.stopPropagation();muted=!muted;save();this.innerHTML="<i>"+(muted?"🔇":"🔊")+"</i>Sound";if(!muted){ensureAudio();sfxClick()}});
 document.getElementById("reset").addEventListener("click",function(e){e.stopPropagation();askResetConfirm();});
-// Optional, local-only timing for comparing phones. The last measurement
-// ends at canvas submission, before the screen presents the frame.
+// Optional, local-only timings. Queue measures the browser event timestamp
+// to the handler, Draw the handler to canvas submission. Presentation time
+// is outside both measurements. Gap is the longest recent callback interval.
 const meter=new URLSearchParams(location.search).get("stats")==="1"
- ? {el:document.createElement("div"),pending:-1,taps:0,ms:0,fps:0,begin:0,frames:0} : null;
-if(meter){meter.el.id="perf";document.getElementById("hud").appendChild(meter.el)}
+ ? {el:document.createElement("div")} : null;
+if(meter){
+ meter.el.id="perf";
+ meter.el.title="Queue = event to handler. Draw = handler to canvas. Gap = longest recent frame interval.";
+ document.getElementById("hud").appendChild(meter.el);
+}
+function resetTimingWindow(){
+ meter.frames=meter.begin=meter.lastStart=meter.peak=meter.gap=0;
+ meter.pending=-1;
+}
 function resetMeter(){
- meter.taps=meter.frames=meter.begin=meter.fps=0;meter.pending=-1;
- meter.el.textContent="Tap to measure";
+ resetTimingWindow();
+ meter.taps=meter.fps=0;
+ meter.draw=meter.queue="–";
+ meter.el.textContent="V3 · Tap to measure";
 }
-function noteTap(){
+function noteTap(e){
  meter.taps++;
- if(meter.pending<0)meter.pending=performance.now();
+ if(meter.pending>=0)return;
+ var now=performance.now(),stamp=e.timeStamp;
+ meter.pending=now;
+ // Some engines supply an epoch timestamp, others a document-relative one.
+ if(stamp>1e12)stamp-=performance.timeOrigin || (Date.now()-now);
+ var wait=now-stamp;
+ meter.queue=stamp>0 && wait>=-1 && wait<10000 ? Math.max(0,Math.round(wait))+" ms" : "–";
 }
-function showFrame(t){
+function showFrame(t,start){
  if(mode!=="playing")return;
  var changed=false;
- if(!meter.begin){meter.begin=t;meter.frames=0}
- else {
+ if(meter.lastStart)meter.peak=Math.max(meter.peak,start-meter.lastStart);
+ meter.lastStart=start;
+ if(!meter.begin)meter.begin=t;
+ else{
   meter.frames++;
   if(t-meter.begin>=700){
-  meter.fps=Math.round(1000*meter.frames/(t-meter.begin));
-  meter.begin=t;meter.frames=0;changed=true;
+   meter.fps=Math.round(1000*meter.frames/(t-meter.begin));
+   meter.gap=meter.peak;meter.peak=0;
+   meter.begin=t;meter.frames=0;changed=true;
   }
  }
  if(meter.pending>=0){
-  meter.ms=Math.max(0,Math.round(performance.now()-meter.pending));
+  meter.draw=Math.max(0,Math.round(performance.now()-meter.pending))+" ms";
   meter.pending=-1;changed=true;
  }
- if(changed)meter.el.textContent=(meter.fps||"–")+" fps · "+meter.taps+(meter.taps===1?" tap":" taps")+" · tap → draw "+(meter.taps?meter.ms+" ms":"–");
+ if(changed){
+  var gap=Math.round(Math.max(meter.peak,meter.gap));
+  meter.el.textContent="V3 · "+(meter.fps||"–")+" fps · "+meter.taps+(meter.taps===1?" tap":" taps")+
+    "\nQueue "+meter.queue+" · Draw "+meter.draw+" · Gap "+(gap?gap+" ms":"–");
+ }
 }
 const breakPanel=document.getElementById("breakPanel");
 function setPause(value){
  if(mode!=="playing")return;
  paused=value;last=0;prevDt=olderDt=carry=0;breakPanel.hidden=!value;
- if(meter){meter.begin=0;meter.pending=-1}
+ if(meter)resetTimingWindow();
  if(value)saveFlush();else ensureAudio();
 }
 document.getElementById("resumeFlight").onclick=()=>setPause(false);
@@ -3580,7 +3640,7 @@ window.addEventListener("blur",()=>setPause(true));
 function input(e){
  if(mode!=="playing"||paused||e.isPrimary===false||e.button>0)return;
  if(e.type==="touchstart"&&e.cancelable)e.preventDefault();
- if(meter)noteTap();
+ if(meter)noteTap(e);
  flap();
 }
 if(window.PointerEvent)canvas.addEventListener("pointerdown",input,{passive:true});
@@ -3590,7 +3650,7 @@ window.addEventListener("keydown",e=>{
  if(e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
  if(e.code==="Escape"||e.code==="KeyP"){setPause(!paused);return}
  if(e.code!=="Space"&&e.code!=="ArrowUp")return;
- if(mode==="playing"){e.preventDefault();if(paused)setPause(false);else{if(meter)noteTap();flap()}}
+ if(mode==="playing"){e.preventDefault();if(paused)setPause(false);else{if(meter)noteTap(e);flap()}}
  else if(overlay.classList.contains("home-open")&&!document.querySelector(".showResult,.showConfirm,.showChoice,.showLoot")&&e.target===document.body){e.preventDefault();startGame()}
 });
 
